@@ -108,8 +108,8 @@ GTF_SUPPORT_DIR=/tmp/gtf-clean GTF_IGNORE_SYSTEM_TOOLS=1 GTF_SELFTEST="<ссыл
    `https://github.com/guloff/GetTheFile/releases/latest/download/GetTheFile.dmg`.
 
 **Где что опубликовано.** Исходники — в публичном репозитории [guloff/GetTheFile](https://github.com/guloff/GetTheFile)
-(с 2026-11-22; лицензии нет — все права у автора), DMG — в его релизах; `dist/` в git не входит. Учётные данные
-нотаризации — в `Tools/notary.local` (в `.gitignore`, образец — `notary.local.example`) или в переменных окружения. Сайт: `projects/getthefile` (id 54), `…/support` (55), `…/privacy-policy` (56),
+(с 2026-11-22, лицензия MIT — файл `LICENSE` в корне), DMG — в его релизах; `dist/` в git не входит. Учётные данные
+нотаризации — в `Tools/notary.local` (в `.gitignore`, образец — `notary.local.example`) или в переменных окружения. Сайт: `projects/getthefile`, `…/support`, `…/privacy-policy`,
 ru/en/tg; таджикский — язык по умолчанию, адрес без префикса: `https://rustamguloff.com/page/projects/getthefile`.
 
 **App Store — нет** (проверено 2026-10-13 по актуальным Review Guidelines): 5.2.3 — скачивание медиа со сторонних

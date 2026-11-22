@@ -27,4 +27,10 @@ Website: [rustamguloff.com/en/page/projects/getthefile](https://rustamguloff.com
 
 **По-русски.** Загрузчик для Mac: видео с сотен сайтов, потоки `.m3u8` и любые файлы по прямой ссылке — в несколько потоков и с докачкой. Нотаризованный `.dmg` — на странице [Releases](https://github.com/guloff/GetTheFile/releases/latest). Страница проекта: [rustamguloff.com/ru/page/projects/getthefile](https://rustamguloff.com/ru/page/projects/getthefile).
 
+## License
+
+[MIT](LICENSE) © 2026 Rustam Gulov
+
+---
+
 Only download content you have the rights to. GetTheFile is not affiliated with YouTube, VK or any other service mentioned; their names are trademarks of their owners. DRM-protected video is not supported.
