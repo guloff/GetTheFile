@@ -9,6 +9,18 @@ A downloader for Mac: videos from YouTube, VK, Rutube, TikTok and hundreds of ot
 - Playlists and link lists (`.txt`, `.md`), HLS with separate audio and AES-128
 - Python, ffmpeg and the yt-dlp engine are installed by the app on first launch — no Terminal, no admin password
 
+## Source code
+
+Native macOS app: SwiftUI shell (Swift Package, no third-party packages) plus a Python engine built on yt-dlp.
+
+| Path | What |
+|------|------|
+| `MacOS/Sources/GetTheFile/` | SwiftUI app: queue, history, settings, environment setup |
+| `MacOS/Resources/Engine/` | Python engine: `engine.py` (yt-dlp), `hls.py` (`.m3u8`), `direct.py` (multi-threaded resumable file downloads) |
+| `MacOS/Tools/` | build, DMG, notarization and release scripts |
+
+Build: `cd MacOS && swift build` (debug) or `Tools/build-app.sh` (signed universal `.app`). Details, self-tests and the release process are in [MacOS/README.md](MacOS/README.md) (in Russian). Notarization credentials are read from the environment or a local `Tools/notary.local` that is not committed (see `Tools/notary.local.example`).
+
 Website: [rustamguloff.com/en/page/projects/getthefile](https://rustamguloff.com/en/page/projects/getthefile) · [Support](https://rustamguloff.com/en/page/projects/getthefile/support) · [Privacy Policy](https://rustamguloff.com/en/page/projects/getthefile/privacy-policy)
 
 ---
