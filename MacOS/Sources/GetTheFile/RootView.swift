@@ -251,12 +251,14 @@ struct TopBar: View {
     @Environment(\.palette) private var p
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             URLField()
-            GradientButton(title: "Скачать", height: 50, disabled: !state.engine.isReady) {
+            GradientButton(title: state.hasLinkPack ? "Скачать (\(state.linkPackCount))" : "Скачать", height: 50,
+                           disabled: !state.engine.isReady || (state.hasLinkPack && state.linkPackCount == 0)) {
                 state.submit(download: true)
             }
-            .help("Скачать видео с выбранными качеством и форматом")
+            .help(state.hasLinkPack ? "Скачать отмеченные ссылки с выбранными качеством и форматом"
+                                    : "Скачать видео с выбранными качеством и форматом")
 
             HStack(spacing: 6) {
                 PlainIconButton(symbol: "folder", help: "Открыть папку загрузок") { state.openDownloadFolder() }
@@ -267,6 +269,7 @@ struct TopBar: View {
                 Avatar()
             }
             .padding(.leading, 18)
+            .frame(height: 50)
         }
         .padding(.top, 8)
     }
@@ -284,16 +287,24 @@ struct URLField: View {
             Image(systemName: "link")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(p.text2)
-            TextField("", text: $state.urlText, prompt: Text("Вставьте ссылку на видео, плейлист, .m3u8 или любой файл…").foregroundStyle(p.text3))
+            TextField("", text: $state.urlText, prompt: Text("Вставьте одну или несколько ссылок: видео, .m3u8, файлы…").foregroundStyle(p.text3),
+                      axis: .vertical)
+                .lineLimit(1...6)
                 .textFieldStyle(.plain)
                 .font(.system(size: 15))
                 .foregroundStyle(p.text)
                 .focused($focused)
+                .onKeyPress(.return, phases: .down) { handleReturn($0) }
                 .onSubmit { state.submit(download: false) }
             if state.isInspecting {
                 ProgressView().controlSize(.small)
             }
-            if LinkParser.isHLS(state.urlText) || state.video?.isHLS == true || state.video?.isFile == true {
+            if state.hasLinkPack {
+                Text(Fmt.links(state.inputLinks.count))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Brand.blue)
+                    .fixedSize()
+            } else if LinkParser.isHLS(state.urlText) || state.video?.isHLS == true || state.video?.isFile == true {
                 Button { showHeaders.toggle() } label: {
                     Label(state.hlsHeaders.isEmpty ? "Заголовки" : "Заголовки ✓", systemImage: "key.horizontal")
                         .font(.system(size: 12, weight: .medium))
@@ -312,7 +323,7 @@ struct URLField: View {
                         .foregroundStyle(p.text2)
                 }
                 .buttonStyle(.plain)
-                .help("Вставить ссылку из буфера обмена (⇧⌘V)")
+                .help("Вставить ссылку или список ссылок из буфера обмена (⇧⌘V)")
             } else {
                 Button { state.clearInput() } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(p.text3)
@@ -322,13 +333,27 @@ struct URLField: View {
             }
         }
         .padding(.horizontal, 20)
-        .frame(height: 50)
+        .padding(.vertical, 14)
+        .frame(minHeight: 50)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.field.opacity(p.isDark ? 0.9 : 1)))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(focused ? AnyShapeStyle(Brand.accent) : AnyShapeStyle(p.strokeStrong), lineWidth: focused ? 1.5 : 1)
         )
         .onAppear { focused = true }
+    }
+
+    /// Enter после ссылки — новая строка, чтобы вставлять ссылки по одной; разбор идёт сам, без Enter.
+    /// Enter на пустой строке или без ссылок — обычная отправка поля, ⌘↩ — «Скачать».
+    private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
+        if press.modifiers.contains(.command) {
+            state.submit(download: true)
+            return .handled
+        }
+        guard press.modifiers.isEmpty, !state.inputLinks.isEmpty, !state.urlText.hasSuffix("\n"),
+              let editor = NSApp.currentEvent?.window?.firstResponder as? NSTextView else { return .ignored }
+        editor.insertNewlineIgnoringFieldEditor(nil)
+        return .handled
     }
 }
 

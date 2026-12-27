@@ -41,7 +41,9 @@ final class AppState {
     @ObservationIgnored private(set) lazy var agents = AgentService(state: self)
 
     var page: Page = .home
-    var urlText = "" { didSet { urlChanged(oldValue) } }
+    var urlText = "" { didSet { urlChanged() } }
+    /// Ссылки, найденные в поле ввода. Одну разбираем, несколько — пачка: список с галочками.
+    private(set) var inputLinks: [String] = []
 
     var isInspecting = false
     var inspectError: String?
@@ -86,16 +88,49 @@ final class AppState {
 
     // MARK: Ввод
 
-    /// Вставили одиночную ссылку — разведываем сразу, не дожидаясь кнопки.
-    private func urlChanged(_ old: String) {
+    /// Вставили ссылку — разведываем, вставили несколько — открываем их списком, не дожидаясь кнопки.
+    private func urlChanged() {
         autoInspectTask?.cancel()
-        let urls = LinkParser.urls(in: urlText)
-        guard urls.count == 1, urls[0] != inspectedURL, engine.isReady else { return }
+        inputLinks = LinkParser.inputURLs(in: urlText)
+        if hasLinkPack {
+            // Разведка первой ссылки могла уже начаться: её ответ переключил бы экран
+            resetInspection()
+        } else {
+            dropPastedBatch()
+            guard inputLinks.count == 1, inputLinks[0] != inspectedURL, engine.isReady else { return }
+        }
         autoInspectTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled else { return }
-            self?.inspect(urls[0], thenDownload: false)
+            guard !Task.isCancelled, let self else { return }
+            if hasLinkPack { openLinkPack() } else { inspect(inputLinks[0], thenDownload: false) }
         }
+    }
+
+    var hasLinkPack: Bool { inputLinks.count > 1 }
+
+    /// Сколько ссылок пачки скачает кнопка «Скачать». Пока список не догнал поле ввода — все.
+    var linkPackCount: Int {
+        batch?.source == .pasted && batch?.entries.count == inputLinks.count ? batchSelection.count : inputLinks.count
+    }
+
+    /// Показать пачку из поля списком. Если её дополнили, снятые галочки, качество и формат сохраняются.
+    private func openLinkPack() {
+        let pack = Batch(links: inputLinks, title: "Вставленные ссылки", source: .pasted)
+        if let old = batch, old.source == .pasted {
+            let skipped = Set(old.entries.indices.filter { !batchSelection.contains($0) }.map { old.entries[$0].url })
+            batch = pack
+            batchSelection = Set(pack.entries.indices.filter { !skipped.contains(pack.entries[$0].url) })
+        } else {
+            setBatch(pack)
+        }
+        page = .playlists
+    }
+
+    private func dropPastedBatch() {
+        guard batch?.source == .pasted else { return }
+        batch = nil
+        batchSelection = []
+        if page == .playlists { page = .home }
     }
 
     /// Кнопка «Скачать» (thenDownload) и Enter в поле ссылки.
@@ -109,23 +144,20 @@ final class AppState {
             openFile(path)
             return
         }
-        var urls = LinkParser.urls(in: raw)
-        // «site.com/v/master.m3u8» — забыли схему, дописываем сами (как m3u8dl)
-        if urls.isEmpty, !raw.contains(" "), raw.range(of: #"^[\w.-]+\.[a-z]{2,}/"#, options: .regularExpression) != nil {
-            urls = ["https://" + raw]
-        }
-        if urls.isEmpty {
+        guard let url = inputLinks.first else {
             inspectError = "Это не похоже ни на ссылку, ни на путь к файлу со ссылками."
             return
         }
-        if urls.count > 1 {
-            openBatch(title: "Вставленные ссылки", source: .pasted, urls: urls)
+        if hasLinkPack {
+            autoInspectTask?.cancel()
+            openLinkPack()
+            if download { downloadBatch() }
             return
         }
-        if download, let video, inspectedURL == urls[0], !isInspecting {
+        if download, let video, inspectedURL == url, !isInspecting {
             downloadVideo(video)
-        } else if !(isInspecting && inspectedURL == urls[0]) {
-            inspect(urls[0], thenDownload: download)
+        } else if !(isInspecting && inspectedURL == url) {
+            inspect(url, thenDownload: download)
         }
     }
 
@@ -172,12 +204,16 @@ final class AppState {
 
     /// Перечитать ссылку с новыми заголовками (кнопка «Применить» в окне заголовков).
     func reinspect() {
-        guard let url = inspectedURL ?? LinkParser.urls(in: urlText).first ?? LinkParser.filePath(from: urlText) else { return }
+        guard let url = inspectedURL ?? inputLinks.first ?? LinkParser.filePath(from: urlText) else { return }
         inspect(url, thenDownload: false)
     }
 
     func clearInput() {
         urlText = ""
+        resetInspection()
+    }
+
+    private func resetInspection() {
         video = nil
         inspectError = nil
         inspectedURL = nil
@@ -188,7 +224,7 @@ final class AppState {
     func pasteFromClipboard() {
         if let text = NSPasteboard.general.string(forType: .string) {
             urlText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if LinkParser.urls(in: urlText).count != 1 { submit(download: false) }
+            if inputLinks.count != 1 { submit(download: false) }
         }
     }
 
@@ -221,7 +257,9 @@ final class AppState {
             return
         }
         urlText = ""
-        openBatch(title: (path as NSString).lastPathComponent, source: .file(path), urls: links)
+        setBatch(Batch(links: links, title: (path as NSString).lastPathComponent, source: .file(path)))
+        inspectError = nil
+        page = .playlists
     }
 
     func chooseLinksFile() {
@@ -233,12 +271,6 @@ final class AppState {
         if panel.runModal() == .OK, let url = panel.url { openFile(url.path) }
     }
 
-    private func openBatch(title: String, source: Batch.Source, urls: [String]) {
-        setBatch(Batch(links: urls, title: title, source: source))
-        inspectError = nil
-        page = .playlists
-    }
-
     private func setBatch(_ batch: Batch) {
         self.batch = batch
         batchSelection = Set(batch.entries.indices)   // как в CLI: по умолчанию — всё
@@ -247,6 +279,10 @@ final class AppState {
     }
 
     func closeBatch() {
+        if batch?.source == .pasted {
+            clearInput()   // список и есть содержимое поля: закрываем вместе
+            return
+        }
         batch = nil
         batchSelection = []
     }
@@ -261,6 +297,8 @@ final class AppState {
         let dir = batch.directory(in: settings.downloadDirectory, playlistSubfolder: settings.playlistSubfolder)
         let items = batch.downloadItems(at: batchSelection.sorted(), format: batchFormat, height: batchHeight, directory: dir)
         downloads.enqueue(items)
+        // Иначе повторное «Скачать» поставило бы ту же пачку ещё раз
+        if batch.source == .pasted { clearInput() }
         showToast("В очереди: \(items.count) шт.")
         page = .downloads
     }

@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import email.utils
-import hashlib
 import json
 import mimetypes
 import os
@@ -394,8 +393,7 @@ def download(url: str, out_dir: str, name: str | None, threads: int,
         raise DirectError("По ссылке веб-страница, а не файл.")
     filename = safe_name(name) if name else info["filename"]
     # .part — по ссылке, а не по имени: два разных файла «download.zip» не перепутаются
-    tag = hashlib.sha1(url.encode()).hexdigest()[:6]
-    part = os.path.join(out_dir, f"{filename}.gtf-{tag}.part")
+    part = os.path.join(out_dir, f"{filename}{hls.temp_tag(url)}.part")
     emit(event="file", path=part)
     job = Job(part, info, url)
     size = info["size"]
@@ -489,7 +487,7 @@ def download(url: str, out_dir: str, name: str | None, threads: int,
     got = os.path.getsize(part)
     if size is not None and got != size:
         raise DirectError(f"Размер не сошёлся: {got} из {size} байт. Нажмите «Повторить».")
-    final = hls.unique_path(os.path.join(out_dir, filename))
+    final = hls.claim_path(os.path.join(out_dir, filename))
     os.replace(part, final)
     if os.path.exists(job.state_path):
         os.remove(job.state_path)

@@ -323,10 +323,14 @@ enum Fmt {
     }
 
     /// «1 поток», «4 потока», «8 потоков».
-    static func threads(_ n: Int) -> String {
-        let tail = n % 100
-        let word = (11...14).contains(tail) ? "потоков"
-            : n % 10 == 1 ? "поток" : (2...4).contains(n % 10) ? "потока" : "потоков"
+    static func threads(_ n: Int) -> String { plural(n, "поток", "потока", "потоков") }
+
+    /// «1 ссылка», «4 ссылки», «8 ссылок».
+    static func links(_ n: Int) -> String { plural(n, "ссылка", "ссылки", "ссылок") }
+
+    private static func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
+        let word = (11...14).contains(n % 100) ? many
+            : n % 10 == 1 ? one : (2...4).contains(n % 10) ? few : many
         return "\(n) \(word)"
     }
 
@@ -378,6 +382,8 @@ enum LinkParser {
 
     /// Все http(s)-ссылки из текста, без дублей, в исходном порядке.
     static func urls(in text: String) -> [String] {
+        // «ссылка,ссылка» без пробела: запятая допустима внутри адреса, поэтому режем только перед http
+        let text = text.replacingOccurrences(of: #"[,;]+(?=https?://)"#, with: " ", options: [.regularExpression, .caseInsensitive])
         var seen = Set<String>()
         var result: [String] = []
         let range = NSRange(text.startIndex..., in: text)
@@ -388,6 +394,12 @@ enum LinkParser {
             if seen.insert(url).inserted { result.append(url) }
         }
         return result
+    }
+
+    /// Ссылки из поля ввода: здесь прощаем забытую схему — «site.com/v/master.m3u8» (как m3u8dl).
+    static func inputURLs(in text: String) -> [String] {
+        urls(in: text.replacingOccurrences(of: #"(?<![^\s,;])(?=[\w-]+(\.[\w-]+)*\.[a-z]{2,}/)"#, with: "https://",
+                                           options: [.regularExpression, .caseInsensitive]))
     }
 
     /// Ссылки из текстового файла: по одной в строке, строки с # и пустые — мимо.

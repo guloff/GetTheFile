@@ -40,7 +40,7 @@ struct GetTheFileApp: App {
                     .keyboardShortcut(",", modifiers: .command)
             }
             CommandMenu("Загрузки") {
-                Button("Вставить ссылку") { state.pasteFromClipboard() }
+                Button("Вставить ссылки") { state.pasteFromClipboard() }
                     .keyboardShortcut("v", modifiers: [.command, .shift])
                 Button("Открыть файл со ссылками…") { state.chooseLinksFile() }
                     .keyboardShortcut("o", modifiers: .command)

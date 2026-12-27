@@ -376,10 +376,10 @@ def cmd_inspect(url: str, is_page: bool = False) -> int:
 # --------------------------------------------------------------------------- #
 #  Скачивание                                                                  #
 # --------------------------------------------------------------------------- #
-def build_opts(fmt: str, height: int, out_dir: str, bitrate: int, compat: bool) -> dict:
+def build_opts(fmt: str, height: int, out_dir: str, bitrate: int, compat: bool, tag: str) -> dict:
     opts = _base_opts()
     opts.update({
-        "outtmpl": os.path.join(out_dir, "%(title).100B.%(ext)s"),
+        "outtmpl": os.path.join(out_dir, f"%(title).100B{tag}.%(ext)s"),
         "noplaylist": True,           # каждый элемент качаем как одиночный
         "windowsfilenames": True,     # безопасные имена файлов
         "retries": 10,
@@ -411,9 +411,12 @@ def build_opts(fmt: str, height: int, out_dir: str, bitrate: int, compat: bool) 
 
 
 def cmd_download(a: argparse.Namespace) -> int:
+    import hls
     out_dir = os.path.expanduser(a.dir)
     os.makedirs(out_dir, exist_ok=True)
-    opts = build_opts(a.format, a.height, out_dir, a.bitrate, a.compat)
+    # Качаем под именем с меткой ссылки: у разных видео бывает одинаковый заголовок
+    tag = hls.temp_tag(a.url)
+    opts = build_opts(a.format, a.height, out_dir, a.bitrate, a.compat, tag)
     opts["concurrent_fragment_downloads"] = max(1, a.threads)
 
     # Прогресс считаем по каждому формату отдельно: видео и звук качаются порознь.
@@ -501,8 +504,11 @@ def cmd_download(a: argparse.Namespace) -> int:
                 emit(event="stage", stage="downloading", title=(info or {}).get("title"),
                      thumbnail=_thumb(info or {}), parts=max(len(plan), 1))
                 ydl.process_ie_result(info, download=True)
-                path = final_paths[-1] if final_paths else ydl.prepare_filename(info)
-            size = os.path.getsize(path) if path and os.path.exists(path) else None
+                work = final_paths[-1] if final_paths else ydl.prepare_filename(info)
+            folder, name = os.path.split(work)
+            path = hls.claim_path(os.path.join(folder, name.replace(tag, "")))
+            os.replace(work, path)
+            size = os.path.getsize(path)
             emit(event="done", path=path, size=size)
             return 0
         except Exception as exc:  # noqa: BLE001

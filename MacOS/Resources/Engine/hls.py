@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -407,14 +408,23 @@ def pick_variant(variants: list[Variant], height: int, index: int | None) -> Var
     return min(variants, key=lambda v: (abs(v.height - height), -v.bandwidth))
 
 
-def unique_path(path: str) -> str:
-    if not os.path.exists(path):
-        return path
+def claim_path(path: str) -> str:
+    """Свободное имя, сразу занятое пустым файлом: загрузки пачки заканчиваются одновременно,
+    и между «имя свободно» и записью его успевал взять соседний процесс."""
     stem, ext = os.path.splitext(path)
-    n = 2
-    while os.path.exists(f"{stem} ({n}){ext}"):
-        n += 1
-    return f"{stem} ({n}){ext}"
+    candidate, n = path, 2
+    while True:
+        try:
+            os.close(os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+            return candidate
+        except FileExistsError:
+            candidate = f"{stem} ({n}){ext}"
+            n += 1
+
+
+def temp_tag(source: str) -> str:
+    """Метка временных файлов — по ссылке: у разных ссылок с одним именем они не перемешаются."""
+    return f".gtf-{hashlib.sha1(source.encode()).hexdigest()[:6]}"
 
 
 def _stream_parts(parts: list[str], dst_stdin) -> None:
@@ -524,8 +534,8 @@ def download(source: str, out_dir: str, name: str | None, fmt: str, height: int,
              bitrate: int, session: requests.Session, base_url: str | None, emit) -> None:
     title = re.sub(r'[\\/:*?"<>|\n\r]+', " ", (name or default_title(source))).strip()[:120] or "video"
     ext = fmt if fmt in ("mp3", "m4a") else "mp4"
-    # папка сегментов — по имени без уникализации, чтобы продолжение нашло её снова
-    tmp_dir = os.path.join(out_dir, f"{title}.parts")
+    # имя папки сегментов постоянное для ссылки, чтобы продолжение нашло её снова
+    tmp_dir = os.path.join(out_dir, f"{title}{temp_tag(source)}.parts")
     os.makedirs(tmp_dir, exist_ok=True)
     emit(event="file", path=tmp_dir)
     stale = os.path.join(tmp_dir, "merged.bin")   # хвост старой версии склейки — только место занимает
@@ -640,11 +650,11 @@ def download(source: str, out_dir: str, name: str | None, fmt: str, height: int,
         if os.path.exists(work):
             os.remove(work)
         remux(parts, audio_file, work, ffmpeg, ext if ext != "mp4" else None, bitrate, tmp_dir)
-        final = unique_path(os.path.join(out_dir, f"{title}.{ext}"))
+        final = claim_path(os.path.join(out_dir, f"{title}.{ext}"))
         os.replace(work, final)
     else:
         # без ffmpeg — сырая склейка (может плохо перематываться)
-        final = unique_path(os.path.join(out_dir, f"{title}.{'mp4' if init_url else 'ts'}"))
+        final = claim_path(os.path.join(out_dir, f"{title}.{'mp4' if init_url else 'ts'}"))
         with open(final, "wb") as dst:
             _stream_parts(parts, dst)
 

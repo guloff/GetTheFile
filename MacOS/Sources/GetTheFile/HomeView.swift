@@ -324,7 +324,7 @@ struct IdlePanel: View {
             Text("на видео (YouTube, VK, Rutube, TikTok и др.), на плейлист, на поток .m3u8 или на любой файл — здесь появятся превью, качество и формат.")
                 .font(.system(size: 13)).foregroundStyle(p.text2).multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 10) {
-                hint("doc.on.clipboard", "⇧⌘V — вставить ссылку из буфера")
+                hint("doc.on.clipboard", "⇧⌘V — вставить ссылки из буфера")
                 hint("doc.text", "⌘O — список ссылок (.txt, .md) или плейлист .m3u8")
                 hint("hand.draw", "Или просто перетащите ссылку или файл в окно")
             }
