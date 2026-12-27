@@ -15,6 +15,8 @@ final class DownloadManager {
     private let settings: AppSettings
     private var jobs: [UUID: EngineJob] = [:]
     private var stopping: Set<UUID> = []
+    /// Недокачанные файлы отменённых загрузок: удаляются, когда процесс движка завершится.
+    private var abandonedFiles: [UUID: [String]] = [:]
     private var lastSaved = Date.distantPast
 
     private var itemsURL: URL { engine.supportDir.appendingPathComponent("downloads.json") }
@@ -170,6 +172,7 @@ final class DownloadManager {
     private func finished(_ id: UUID, status: Int32, stderr: String) {
         jobs[id] = nil
         let wasStopping = stopping.remove(id) != nil
+        if let files = abandonedFiles.removeValue(forKey: id) { Self.removeTempFiles(files) }
         if let idx = index(id), items[idx].status == .running, !wasStopping {
             // Процесс умер, не сообщив итог: показываем последнюю строку его stderr
             items[idx].status = .failed
@@ -211,18 +214,18 @@ final class DownloadManager {
     /// Отмена: остановить и удалить ровно те недокачанные файлы, о которых сообщил движок.
     func cancel(_ id: UUID) {
         guard let idx = index(id) else { return }
+        let temps = items[idx].status == .done ? [] : items[idx].tempFiles
         if let job = jobs[id] {
             stopping.insert(id)
+            // Удалять сразу нельзя: при остановке движок ещё дописывает .part и карту кусков
+            abandonedFiles[id] = temps
             job.terminate()
+        } else {
+            Self.removeTempFiles(temps)
         }
-        let temps = items[idx].status == .done ? [] : items[idx].tempFiles
         items.remove(at: idx)
         save()
         schedule()
-        if !temps.isEmpty {
-            // Даём процессу завершиться, иначе он успеет дописать .part после удаления
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Self.removeTempFiles(temps) }
-        }
     }
 
     func remove(_ id: UUID) {

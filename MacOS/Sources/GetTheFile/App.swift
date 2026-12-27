@@ -1,7 +1,19 @@
 import AppKit
 import SwiftUI
 
+/// Один исполняемый файл — две роли: приложение с окном и, с ключом `--mcp`, MCP-сервер для ИИ-агентов.
 @main
+enum Launcher {
+    @MainActor
+    static func main() {
+        if CommandLine.arguments.contains(MCPServer.launchArgument) {
+            MCPServer().run()
+        } else {
+            GetTheFileApp.main()
+        }
+    }
+}
+
 struct GetTheFileApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var state = AppState.shared
@@ -45,6 +57,10 @@ struct GetTheFileApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { AppState.shared.agents.start() }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// Выход при идущих загрузках: предупреждаем и останавливаем процессы движка

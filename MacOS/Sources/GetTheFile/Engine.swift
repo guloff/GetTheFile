@@ -191,21 +191,33 @@ final class EngineManager {
     // curl-cffi — имитация браузера для сайтов, которые режут запросы по TLS-отпечатку
     private static let packages = ["yt-dlp[default,curl-cffi]", "yt-dlp-ejs", "requests", "pycryptodomex"]
 
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        var dir = base.appendingPathComponent("com.rustamguloff.getthefile", isDirectory: true)
-        // Приложение раньше называлось «YouTube DL»: переносим его очередь, историю и окружение
-        let legacy = base.appendingPathComponent("com.rustamguloff.youtubedl", isDirectory: true)
-        if !FileManager.default.fileExists(atPath: dir.path), FileManager.default.fileExists(atPath: legacy.path) {
-            try? FileManager.default.moveItem(at: legacy, to: dir)
-        }
+    private nonisolated static var applicationSupport: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+    }
+
+    private nonisolated static var standardSupportDir: URL {
+        applicationSupport.appendingPathComponent("com.rustamguloff.getthefile", isDirectory: true)
+    }
+
+    /// Папка данных; по ней же MCP-процесс находит сокет работающего приложения.
+    nonisolated static var currentSupportDir: URL {
         #if DEBUG
         // Самотест: своя папка данных, чтобы не трогать список загрузок рабочего приложения
         if let custom = ProcessInfo.processInfo.environment["GTF_SUPPORT_DIR"] {
-            dir = URL(fileURLWithPath: custom, isDirectory: true)
+            return URL(fileURLWithPath: custom, isDirectory: true)
         }
         #endif
-        supportDir = dir
+        return standardSupportDir
+    }
+
+    init() {
+        // Приложение раньше называлось «YouTube DL»: переносим его очередь, историю и окружение
+        let current = Self.standardSupportDir
+        let legacy = Self.applicationSupport.appendingPathComponent("com.rustamguloff.youtubedl", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: current.path), FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.moveItem(at: legacy, to: current)
+        }
+        supportDir = Self.currentSupportDir
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
     }
 

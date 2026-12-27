@@ -31,6 +31,8 @@ final class AppSettings {
     var threadsPerDownload: Int { didSet { d.set(threadsPerDownload, forKey: "threadsPerDownload") } }
     var notifyOnFinish: Bool { didSet { d.set(notifyOnFinish, forKey: "notifyOnFinish") } }
     var autoUpdateEngine: Bool { didSet { d.set(autoUpdateEngine, forKey: "autoUpdateEngine") } }
+    /// Принимать команды ИИ-агентов, подключённых по MCP.
+    var agentAccess: Bool { didSet { d.set(agentAccess, forKey: "agentAccess") } }
     var theme: ThemeMode { didSet { d.set(theme.rawValue, forKey: "theme") } }
 
     init() {
@@ -55,6 +57,7 @@ final class AppSettings {
         threadsPerDownload = d.object(forKey: "threadsPerDownload") as? Int ?? 8
         notifyOnFinish = d.object(forKey: "notifyOnFinish") as? Bool ?? true
         autoUpdateEngine = d.object(forKey: "autoUpdateEngine") as? Bool ?? true
+        agentAccess = d.object(forKey: "agentAccess") as? Bool ?? true
         theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .dark
     }
 

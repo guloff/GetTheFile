@@ -79,6 +79,25 @@ struct SettingsView: View {
                     }
                 }
 
+                section("ИИ-агенты", symbol: "sparkles") {
+                    row("Доступ для агентов (MCP)",
+                        detail: "Claude, Codex, Cursor и другие смогут разбирать ссылки, качать и управлять очередью. Работает только на этом Mac; закрытое приложение запустится само.") {
+                        Toggle("", isOn: $settings.agentAccess).toggleStyle(.switch).labelsHidden()
+                    }
+                    divider
+                    row("Claude Code", detail: "Команда для Терминала") {
+                        Button("Скопировать команду") { copyAgentSetup(AgentSetup.claudeCodeCommand) }
+                    }
+                    divider
+                    row("Codex", detail: "Команда для Терминала") {
+                        Button("Скопировать команду") { copyAgentSetup(AgentSetup.codexCommand) }
+                    }
+                    divider
+                    row("Claude Desktop, Cursor и другие", detail: "Вставьте в файл настроек MCP этого приложения. Если переместите GetTheFile, скопируйте заново.") {
+                        Button("Скопировать JSON") { copyAgentSetup(AgentSetup.jsonConfig) }
+                    }
+                }
+
                 section("Движок", symbol: "bolt") {
                     row("yt-dlp", detail: engineStatus) {
                         if let msg = engine.updateMessage {
@@ -137,6 +156,11 @@ struct SettingsView: View {
         } message: {
             Text("Окружение Python с yt-dlp будет создано заново. Это займёт около минуты; загрузки и история не пострадают.")
         }
+    }
+
+    private func copyAgentSetup(_ text: String) {
+        AppState.copy(text)
+        state.showToast("Скопировано")
     }
 
     private var engineStatus: String {

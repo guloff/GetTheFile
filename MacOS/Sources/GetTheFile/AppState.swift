@@ -37,6 +37,8 @@ final class AppState {
     let settings: AppSettings
     let engine: EngineManager
     let downloads: DownloadManager
+    /// Команды ИИ-агентов, подключённых по MCP.
+    @ObservationIgnored private(set) lazy var agents = AgentService(state: self)
 
     var page: Page = .home
     var urlText = "" { didSet { urlChanged(oldValue) } }
@@ -151,8 +153,8 @@ final class AppState {
                 case .video(let info):
                     video = info
                     videoName = info.isHLS || info.isFile ? info.title : ""
-                    selectedFormat = info.isHLS && settings.defaultFormat == .webm ? .mp4 : settings.defaultFormat
-                    selectedQualityID = preferredQuality(in: info.qualities, limit: settings.defaultHeight)
+                    selectedFormat = info.supportedFormat(settings.defaultFormat)
+                    selectedQualityID = info.preferredQuality(limit: settings.defaultHeight)?.id ?? 0
                     if page == .playlists { page = .home }
                     if thenDownload { downloadVideo(info) }
                 case .playlist(let batch):
@@ -166,12 +168,6 @@ final class AppState {
                 inspectedURL = nil
             }
         }
-    }
-
-    private func preferredQuality(in qualities: [Quality], limit: Int) -> Int {
-        guard !qualities.isEmpty else { return 0 }
-        if limit == 0 { return qualities[0].id }
-        return (qualities.first { $0.height <= limit && $0.height > 0 } ?? qualities[0]).id
     }
 
     /// Перечитать ссылку с новыми заголовками (кнопка «Применить» в окне заголовков).
@@ -199,40 +195,9 @@ final class AppState {
     // MARK: Скачивание
 
     func downloadVideo(_ info: VideoInfo) {
-        if info.isFile {
-            downloadFile(info)
-            return
-        }
         let quality = info.qualities.first { $0.id == selectedQualityID }
-        let name = videoName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let item = DownloadItem(
-            url: info.url, title: info.isHLS && !name.isEmpty ? name : info.title, thumbnail: info.thumbnail,
-            uploader: info.uploader, extractor: info.extractor, duration: info.duration, format: selectedFormat,
-            height: selectedFormat.isAudio && !info.isHLS ? 0 : (quality?.height ?? 0),
-            directory: settings.downloadDirectory,
-            // HLS: звук берётся из выбранного варианта, поэтому вариант передаём и для MP3
-            variant: info.isHLS ? quality?.variant : nil,
-            isHLS: info.isHLS,
-            customName: info.isHLS && !name.isEmpty ? name : nil,
-            headers: info.isHLS && !hlsHeaders.isEmpty ? hlsHeaders : nil,
-            expectedSize: selectedFormat.isAudio ? info.audioSize : quality?.size
-        )
-        downloads.enqueue([item])
-        showToast("Добавлено в загрузки")
-    }
-
-    /// Любой файл по прямой ссылке: сохраняем как есть, имя можно поправить.
-    private func downloadFile(_ info: VideoInfo) {
-        let name = videoName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let item = DownloadItem(
-            url: info.url, title: name.isEmpty ? info.title : name, thumbnail: nil,
-            uploader: info.uploader, extractor: "file", duration: nil, format: .mp4, height: 0,
-            directory: settings.downloadDirectory, file: true,
-            customName: name.isEmpty || name == info.title ? nil : name,
-            headers: hlsHeaders.isEmpty ? nil : hlsHeaders,
-            expectedSize: info.size
-        )
-        downloads.enqueue([item])
+        downloads.enqueue([info.downloadItem(format: selectedFormat, quality: quality,
+                                             directory: settings.downloadDirectory, name: videoName, headers: hlsHeaders)])
         showToast("Добавлено в загрузки")
     }
 
@@ -269,11 +234,7 @@ final class AppState {
     }
 
     private func openBatch(title: String, source: Batch.Source, urls: [String]) {
-        let entries = urls.enumerated().map { i, url in
-            PlaylistEntry(id: "\(i)", title: url, url: url, duration: nil, uploader: nil, thumbnail: Self.youtubeThumb(url))
-        }
-        setBatch(Batch(title: title, uploader: "", url: nil, thumbnail: entries.first?.thumbnail,
-                       source: source, entries: entries))
+        setBatch(Batch(links: urls, title: title, source: source))
         inspectError = nil
         page = .playlists
     }
@@ -297,39 +258,11 @@ final class AppState {
 
     func downloadBatch() {
         guard let batch, !batchSelection.isEmpty else { return }
-        var dir = settings.downloadDirectory
-        if batch.isPlaylist, settings.playlistSubfolder {
-            dir = (dir as NSString).appendingPathComponent(LinkParser.folderName(batch.title))
-        }
-        let created = Date()
-        let items = batchSelection.sorted().map { i -> DownloadItem in
-            let e = batch.entries[i]
-            return DownloadItem(url: e.url, title: e.title, thumbnail: e.thumbnail, uploader: e.uploader ?? batch.uploader,
-                                duration: e.duration, format: batchFormat,
-                                height: batchFormat.isAudio ? 0 : batchHeight, directory: dir,
-                                playlistTitle: batch.isPlaylist ? batch.title : nil,
-                                isHLS: LinkParser.isHLS(e.url), createdAt: created)
-        }
+        let dir = batch.directory(in: settings.downloadDirectory, playlistSubfolder: settings.playlistSubfolder)
+        let items = batch.downloadItems(at: batchSelection.sorted(), format: batchFormat, height: batchHeight, directory: dir)
         downloads.enqueue(items)
         showToast("В очереди: \(items.count) шт.")
         page = .downloads
-    }
-
-    /// Превью YouTube по ссылке — без запроса к движку.
-    static func youtubeThumb(_ url: String) -> String? {
-        guard let comps = URLComponents(string: url), let host = comps.host?.lowercased() else { return nil }
-        var id: String?
-        if host.contains("youtu.be") {
-            id = comps.path.split(separator: "/").first.map(String.init)
-        } else if host.contains("youtube.com") {
-            if let v = comps.queryItems?.first(where: { $0.name == "v" })?.value {
-                id = v
-            } else {
-                let parts = comps.path.split(separator: "/").map(String.init)
-                if parts.count >= 2, ["shorts", "live", "embed"].contains(parts[0]) { id = parts[1] }
-            }
-        }
-        return id.map { "https://i.ytimg.com/vi/\($0)/mqdefault.jpg" }
     }
 
     // MARK: Перетаскивание

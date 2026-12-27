@@ -87,6 +87,46 @@ struct VideoInfo: Codable, Equatable {
     var bestBadge: String? {
         qualities.first.map { $0.badge.isEmpty ? "\($0.height)p" : $0.badge }
     }
+
+    /// Лучшее качество не выше потолка; 0 — максимальное.
+    func preferredQuality(limit: Int) -> Quality? {
+        if limit == 0 { return qualities.first }
+        return qualities.first { $0.height <= limit && $0.height > 0 } ?? qualities.first
+    }
+
+    /// HLS собирается только в MP4 и аудио, WEBM для него недоступен.
+    func supportedFormat(_ wanted: OutputFormat) -> OutputFormat {
+        isHLS && wanted == .webm ? .mp4 : wanted
+    }
+
+    /// Элемент очереди по результату разведки. `name` действует для HLS и файлов: у страниц с видео имя даёт сайт.
+    func downloadItem(format: OutputFormat, quality: Quality?, directory: String, name: String,
+                      headers: HLSHeaders) -> DownloadItem {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headers = headers.isEmpty ? nil : headers
+        if isFile {
+            // Любой файл по прямой ссылке: сохраняем как есть, имя можно поправить
+            return DownloadItem(
+                url: url, title: name.isEmpty ? title : name, thumbnail: nil,
+                uploader: uploader, extractor: "file", duration: nil, format: .mp4, height: 0,
+                directory: directory, file: true,
+                customName: name.isEmpty || name == title ? nil : name,
+                headers: headers, expectedSize: size
+            )
+        }
+        return DownloadItem(
+            url: url, title: isHLS && !name.isEmpty ? name : title, thumbnail: thumbnail,
+            uploader: uploader, extractor: extractor, duration: duration, format: format,
+            height: format.isAudio && !isHLS ? 0 : (quality?.height ?? 0),
+            directory: directory,
+            // HLS: звук берётся из выбранного варианта, поэтому вариант передаём и для MP3
+            variant: isHLS ? quality?.variant : nil,
+            isHLS: isHLS,
+            customName: isHLS && !name.isEmpty ? name : nil,
+            headers: isHLS ? headers : nil,
+            expectedSize: format.isAudio ? audioSize : quality?.size
+        )
+    }
 }
 
 struct PlaylistEntry: Codable, Identifiable, Hashable {
@@ -111,6 +151,37 @@ struct Batch: Identifiable, Equatable {
     var entries: [PlaylistEntry]
 
     var isPlaylist: Bool { source == .playlist }
+
+    /// Папка пакета: плейлисту — своя внутри папки загрузок, если так настроено.
+    func directory(in base: String, playlistSubfolder: Bool) -> String {
+        guard isPlaylist, playlistSubfolder else { return base }
+        return (base as NSString).appendingPathComponent(LinkParser.folderName(title))
+    }
+
+    /// Элементы очереди для выбранных номеров (0-based); общее время создания сохраняет порядок плейлиста.
+    func downloadItems(at indices: [Int], format: OutputFormat, height: Int, directory: String) -> [DownloadItem] {
+        let created = Date()
+        return indices.map { i in
+            let e = entries[i]
+            return DownloadItem(url: e.url, title: e.title, thumbnail: e.thumbnail, uploader: e.uploader ?? uploader,
+                                duration: e.duration, format: format,
+                                height: format.isAudio ? 0 : height, directory: directory,
+                                playlistTitle: isPlaylist ? title : nil,
+                                isHLS: LinkParser.isHLS(e.url), createdAt: created)
+        }
+    }
+}
+
+extension Batch {
+    /// Пакет из готового списка ссылок (вставленных, из файла или от агента).
+    init(links: [String], title: String, source: Source) {
+        let entries = links.enumerated().map { i, url in
+            PlaylistEntry(id: "\(i)", title: url, url: url, duration: nil, uploader: nil,
+                          thumbnail: LinkParser.youtubeThumb(url))
+        }
+        self.init(title: title, uploader: "", url: nil, thumbnail: entries.first?.thumbnail,
+                  source: source, entries: entries)
+    }
 }
 
 enum InspectResult {
@@ -131,7 +202,7 @@ struct InspectPayload: Decodable {
 
 // MARK: - Загрузки
 
-enum DownloadStatus: String, Codable {
+enum DownloadStatus: String, Codable, CaseIterable {
     case queued, running, paused, done, failed
 
     var isActive: Bool { self == .queued || self == .running }
@@ -358,12 +429,31 @@ enum LinkParser {
         for part in t.split(whereSeparator: { $0 == "," || $0 == " " }) {
             let bits = part.split(separator: "-", maxSplits: 1).map(String.init)
             if bits.count == 2, let a = Int(bits[0]), let b = Int(bits[1]), a <= b {
-                for i in a...b where (1...n).contains(i) { picked.insert(i - 1) }
+                // Сразу обрезаем по длине списка: «1-999999999» не должно перебирать миллиард номеров
+                let first = max(a, 1), last = min(b, n)
+                if first <= last { picked.formUnion((first - 1)...(last - 1)) }
             } else if let i = Int(part), (1...max(n, 1)).contains(i), i <= n {
                 picked.insert(i - 1)
             }
         }
         return picked.sorted()
+    }
+
+    /// Превью YouTube по ссылке — без запроса к движку.
+    static func youtubeThumb(_ url: String) -> String? {
+        guard let comps = URLComponents(string: url), let host = comps.host?.lowercased() else { return nil }
+        var id: String?
+        if host.contains("youtu.be") {
+            id = comps.path.split(separator: "/").first.map(String.init)
+        } else if host.contains("youtube.com") {
+            if let v = comps.queryItems?.first(where: { $0.name == "v" })?.value {
+                id = v
+            } else {
+                let parts = comps.path.split(separator: "/").map(String.init)
+                if parts.count >= 2, ["shorts", "live", "embed"].contains(parts[0]) { id = parts[1] }
+            }
+        }
+        return id.map { "https://i.ytimg.com/vi/\($0)/mqdefault.jpg" }
     }
 
     /// Безопасное имя папки для плейлиста.
