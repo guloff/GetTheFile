@@ -7,7 +7,7 @@ A downloader for Mac: videos from YouTube, VK, Rutube, TikTok and hundreds of ot
 - Video by link: preview, quality up to 8K, MP4 / WEBM / MP3 / M4A
 - Any file from a direct link: up to 16 threads, resumes after a dropped connection, pause or restart
 - Playlists and link lists (`.txt`, `.md`), HLS with separate audio and AES-128
-- MCP server for AI agents (Claude, Codex, Cursor and others) — *in the source code, not in a release yet*
+- MCP server for AI agents: Claude, Codex, Cursor and others
 - Python, ffmpeg and the yt-dlp engine are installed by the app on first launch — no Terminal, no admin password
 
 ## Source code
